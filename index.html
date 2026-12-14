@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Feierabend">
+<meta name="theme-color" content="#121417">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<title>Feierabend-Rechner</title>
+<meta name="description" content="Ein Feierabend-Rechner im Stil einer Stempeluhr. Man gibt Arbeitsbeginn und optional das Arbeitsende ein und sieht groß die Uhrzeit für den Feierabend, die Pause und die Über- oder Minusstunden. Sollzeiten pro Wochentag sind einstellbar, Pausen werden automatisch abgezogen.">
+<style>
+/* VOICE: nüchtern, werkstatt-tauglich, schnell ablesbar
+   IDEA: eine Stempeluhr an der Hallenwand
+   PICTURE: das rote LED-Display mit der Feierabend-Uhrzeit
+   COLOUR and TYPE: weißer Grund, Anthrazit, Signalrot; Systemschrift (offline)
+   LAYOUT: eine Spalte, Display oben, Eingaben darunter, Einstellungen zuletzt */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1114);--ink:light-dark(#15181c,#eceef1);--mut:light-dark(#5d636b,#9aa1aa);--line:light-dark(#dfe2e6,#2a2f36);--panel:#121417;--led:#ff3b1f;--ok:light-dark(#0b7a3e,#3ccf7d);--bad:light-dark(#c4261a,#ff6b5c);--field:light-dark(#f3f4f6,#1a1d22)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.wrap{max-width:560px;margin:0 auto;padding:calc(clamp(18px,4vw,40px) + env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+h1,h2{font-family:-apple-system,system-ui,sans-serif;font-stretch:condensed;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:34px}h2{font-size:22px;margin-bottom:10px}
+.mut{color:var(--mut)}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+:focus-visible{outline:3px solid var(--led);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px}
+.clock{position:relative;background:var(--panel);color:#fff;border-radius:18px;padding:22px 20px 18px;box-shadow:0 14px 30px -14px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08)}
+.clock .lbl{font-size:14px;color:#a7adb5}
+.big{font-family:-apple-system,system-ui,sans-serif;font-stretch:condensed;font-weight:700;font-size:clamp(72px,22vw,112px);line-height:1;color:var(--led);text-shadow:0 0 18px rgba(255,59,31,.45);font-variant-numeric:tabular-nums;letter-spacing:1px}
+.rest{font-size:17px;margin-top:6px;min-height:1.5em;color:#e9ebee}
+.bar{height:8px;background:#2a2e34;border-radius:4px;margin-top:14px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--led);transition:width .6s}
+.slot{position:absolute;top:14px;right:18px;width:46px;height:8px;border-radius:4px;background:#000;box-shadow:inset 0 2px 3px rgba(0,0,0,.8),0 1px 0 rgba(255,255,255,.1)}
+</style>
+<div class="top"><h1>Feierabend-Rechner</h1><span class="mut" id="heute"></span></div>
+<div class="clock" aria-live="polite">
+  <span class="slot"></span>
+  <div class="lbl" id="clbl">Feierabend um</div>
+  <div class="big" id="fa">--:--</div>
+  <div class="rest" id="rest">Gib oben deinen Arbeitsbeginn ein.</div>
+  <div class="bar"><i id="prog"></i></div>
+</div>
+
+<style>
+.days{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:20px 0 16px}
+.days button{min-height:52px;border:1px solid var(--line);background:var(--field);border-radius:10px;cursor:pointer;line-height:1.15;font-weight:600}
+.days button small{display:block;font-weight:400;font-size:13px;color:var(--mut)}
+.days button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.days button[aria-pressed=true] small{color:inherit;opacity:.75}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+label{display:block;font-weight:600;font-size:15px;margin-bottom:4px}
+.in{display:flex;gap:6px}
+input[type=time],input[type=number]{width:100%;min-height:48px;border:1px solid var(--line);background:var(--field);border-radius:10px;padding:0 10px}
+.now{flex:none;min-height:48px;padding:0 12px;border:1px solid var(--line);background:transparent;border-radius:10px;cursor:pointer;font-size:14px}
+.hint{font-size:13px;color:var(--mut);margin-top:4px}
+</style>
+<div class="days" id="days" role="group" aria-label="Wochentag"></div>
+<div class="row">
+  <div><label for="start">Anfang</label><div class="in"><input type="time" id="start"><button class="now" data-t="start">Jetzt</button></div></div>
+  <div><label for="ende">Ende <span class="mut">(optional)</span></label><div class="in"><input type="time" id="ende"><button class="now" data-t="ende">Jetzt</button></div></div>
+</div>
+<p class="hint">Mit „Ende“ rechnet er aus, wie lange du wirklich gearbeitet hast und ob du Plus- oder Minusstunden hast.</p>
+
+<style>
+.res{margin-top:18px;border-top:2px solid var(--ink)}
+.res div{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
+.res b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pos{color:var(--ok)}.neg{color:var(--bad)}
+.warn{margin-top:12px;padding:10px 12px;border-radius:10px;background:light-dark(#fff1ee,#2a1714);color:var(--bad);font-size:15px}
+</style>
+<div class="res" id="res"></div>
+<div id="warn"></div>
+
+<style>
+details{margin-top:28px;border:1px solid var(--line);border-radius:12px;padding:4px 14px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+.set{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:6px 0 12px}
+.set label{font-size:14px;text-align:center}
+.set input{text-align:center;padding:0 4px}
+.rules{font-size:15px;color:var(--mut);margin:0 0 12px;padding-left:18px}
+.reset{min-height:44px;padding:0 14px;border:1px solid var(--line);background:transparent;border-radius:10px;cursor:pointer;margin-bottom:12px}
+</style>
+<details>
+  <summary>Sollstunden pro Tag einstellen</summary>
+  <p class="hint" style="margin-top:0">Reine Arbeitszeit in Stunden, ohne Pause. 0 = kein Arbeitstag.</p>
+  <div class="set" id="set"></div>
+  <ul class="rules">
+    <li>Pause: immer 30 min</li>
+    <li>Über 9 Std. Arbeit: weitere 15 min (also 45 min)</li>
+    <li>Warnung ab mehr als 10 Std. Arbeit (gesetzliche Grenze)</li>
+  </ul>
+  <button class="reset" id="reset">Standard wiederherstellen</button>
+</details>
+
+</div>
+<script>
+{
+const NAMES=['Mo','Di','Mi','Do','Fr'];
+const DEF={Mo:9,Di:0,Mi:9,Do:9,Fr:7};
+const $=id=>document.getElementById(id);
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let soll=Object.assign({},DEF,store.get('fa_soll',{}));
+const todayIdx=new Date().getDay()-1;
+let tag=store.get('fa_tag_date','')===new Date().toDateString()?store.get('fa_tag',null):null;
+if(!tag)tag=NAMES[todayIdx]||'Mo';
+
+const toMin=s=>{if(!s)return null;const[h,m]=s.split(':').map(Number);return h*60+m};
+const hm=m=>{m=((Math.round(m)%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+const dur=m=>{const s=m<0?'−':'';m=Math.abs(Math.round(m));const h=Math.floor(m/60),mi=m%60;return s+(h?h+' Std. ':'')+(mi||!h?mi+' min':'').trim()};
+const pauseFor=work=>work>540?45:30;
+const nowMin=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()+d.getSeconds()/60};
+
+function drawDays(){
+  $('days').innerHTML=NAMES.map(n=>`<button type="button" data-d="${n}" aria-pressed="${n===tag}">${n}<small>${soll[n]?String(soll[n]).replace('.',',')+' h':'frei'}</small></button>`).join('');
+  $('set').innerHTML=NAMES.map(n=>`<div><label for="s_${n}">${n}</label><input type="number" id="s_${n}" data-d="${n}" min="0" max="12" step="0.25" value="${soll[n]}"></div>`).join('');
+}
+
+function calc(){
+  const s=toMin($('start').value),e=toMin($('ende').value);
+  const sollMin=Math.round((Number(soll[tag])||0)*60);
+  const res=[],warn=[];
+  $('heute').textContent=new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long'});
+  if(!sollMin){
+    $('clbl').textContent='Feierabend um';$('fa').textContent='frei';
+    $('rest').textContent=tag+' ist als freier Tag eingestellt.';$('prog').style.width='0';
+  }else if(s==null){
+    $('clbl').textContent='Feierabend um';$('fa').textContent='--:--';
+    $('rest').textContent='Gib unten deinen Arbeitsbeginn ein.';$('prog').style.width='0';
+  }else{
+    const p=pauseFor(sollMin),end=s+sollMin+p;
+    $('fa').textContent=hm(end);
+    $('clbl').textContent='Feierabend um';
+    const isToday=NAMES[todayIdx]===tag&&e==null;
+    if(isToday){
+      const n=nowMin(),left=end-n,total=end-s;
+      $('prog').style.width=Math.max(0,Math.min(100,(n-s)/total*100))+'%';
+      $('rest').textContent=n<s?'Arbeitsbeginn noch nicht erreicht.':left>0?'Noch '+dur(left)+' bis Feierabend':'Feierabend! Seit '+dur(-left)+' vorbei.';
+    }else{$('prog').style.width=e!=null?'100%':'0';$('rest').textContent=dur(sollMin)+' Arbeit + '+p+' min Pause'}
+    res.push(['Soll-Arbeitszeit ('+tag+')',dur(sollMin)],['Pause',p+' min'],['Anwesend bis Feierabend',dur(sollMin+p)]);
+    res.push(['Spätestens gehen (10 Std. Arbeit)',hm(s+600+45)]);
+  }
+  if(s!=null&&e!=null){
+    let anw=e-s;if(anw<0)anw+=1440;
+    let net=anw-30;if(net>540)net=Math.max(540,anw-45);net=Math.max(0,net);
+    const pz=anw-net,saldo=net-sollMin;
+    res.length=0;
+    res.push(['Anwesend',dur(anw)],['Pause abgezogen',dur(pz)],['Gearbeitet',dur(net)],['Soll ('+tag+')',dur(sollMin)]);
+    res.push(['Saldo',`<span class="${saldo>=0?'pos':'neg'}">${saldo>0?'+':''}${dur(saldo)}</span>`]);
+    if(sollMin){$('clbl').textContent='Feierabend wäre gewesen';}
+    if(net>600)warn.push('Mehr als 10 Std. gearbeitet – das ist über der gesetzlichen Höchstgrenze.');
+  }
+  $('res').innerHTML=res.map(r=>`<div><span>${r[0]}</span><b>${r[1]}</b></div>`).join('');
+  $('warn').innerHTML=warn.map(w=>`<div class="warn">${w}</div>`).join('');
+  store.set('fa_start',$('start').value);store.set('fa_ende',$('ende').value);
+  store.set('fa_tag',tag);store.set('fa_tag_date',new Date().toDateString());
+}
+
+$('days').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;tag=b.dataset.d;drawDays();calc()});
+$('set').addEventListener('input',ev=>{const d=ev.target.dataset.d;if(!d)return;soll[d]=Math.max(0,Math.min(12,parseFloat(ev.target.value)||0));store.set('fa_soll',soll);
+  for(const b of $('days').children)if(b.dataset.d===d)b.querySelector('small').textContent=soll[d]?String(soll[d]).replace('.',',')+' h':'frei';calc()});
+$('reset').addEventListener('click',()=>{soll=Object.assign({},DEF);store.set('fa_soll',soll);drawDays();calc()});
+document.querySelectorAll('.now').forEach(b=>b.addEventListener('click',()=>{$(b.dataset.t).value=hm(Math.floor(nowMin()));calc()}));
+$('start').addEventListener('input',calc);$('ende').addEventListener('input',calc);
+
+if(store.get('fa_tag_date','')===new Date().toDateString()){$('start').value=store.get('fa_start','');$('ende').value=store.get('fa_ende','')}
+drawDays();calc();
+const tick=setInterval(calc,30000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)calc()});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
